@@ -1,138 +1,90 @@
-from django.shortcuts import render
 import sqlite3
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
+
+from django.conf import settings
 from django.http import JsonResponse
+from django.shortcuts import render
+
+# Detections are written by the WebSocket consumer to a small SQLite
+# file next to manage.py. It only exists after the first detection, so
+# every read here has to cope with it being missing.
+DETECTIONS_DB = Path(settings.BASE_DIR) / "detections.db"
+
+TIME_BUCKETS = ["6 AM - 12 PM", "12 PM - 6 PM", "6 PM - 12 AM", "12 AM - 6 AM"]
 
 
-def ppe_detection(request): 
-    return render(request, 'ppe_detection.html')
+def ppe_detection(request):
+    return render(request, "ppe_detection.html")
+
+
+def load_detections():
+    """Return all detection rows, newest first, or [] if none yet."""
+    if not DETECTIONS_DB.exists():
+        return []
+    conn = sqlite3.connect(DETECTIONS_DB)
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='detections'"
+        )
+        if cursor.fetchone() is None:
+            return []
+        cursor.execute("SELECT * FROM detections ORDER BY timestamp DESC")
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def summarise(detections):
+    """Totals and breakdowns shown on the log dashboard."""
+    class_name_counts = Counter(detection[2] for detection in detections)
+
+    time_based_counts = {bucket: 0 for bucket in TIME_BUCKETS}
+    for detection in detections:
+        try:
+            hour = datetime.strptime(detection[6], "%Y-%m-%d %H:%M:%S").hour
+        except (TypeError, ValueError):
+            continue
+        if 6 <= hour < 12:
+            time_based_counts["6 AM - 12 PM"] += 1
+        elif 12 <= hour < 18:
+            time_based_counts["12 PM - 6 PM"] += 1
+        elif 18 <= hour < 24:
+            time_based_counts["6 PM - 12 AM"] += 1
+        else:
+            time_based_counts["12 AM - 6 AM"] += 1
+
+    return {
+        "total_detections": len(detections),
+        "total_class_ids": len({detection[1] for detection in detections}),
+        "total_class_names": len(class_name_counts),
+        "most_frequent_classes": class_name_counts.most_common(5),
+        "time_based_counts": time_based_counts,
+    }
 
 
 def detection_list(request):
-    # Connect to the SQLite database
-    conn = sqlite3.connect('detections.db')
-    cursor = conn.cursor()
-
-    # Retrieve all detection data from the database
-    cursor.execute("SELECT * FROM detections ORDER BY timestamp DESC")
-    detections = cursor.fetchall()
-
-    # Calculate total number of detections, total class IDs, and total class names
-    total_detections = len(detections)
-    class_ids = set([detection[1] for detection in detections])  # Assuming class_id is in index 1
-    class_names = set([detection[2] for detection in detections])  # Assuming class_name is in index 2
-    
-    total_class_ids = len(class_ids)
-    total_class_names = len(class_names)
-
-    # Calculate most frequent class names (with counts)
-    class_names_list = [detection[2] for detection in detections]  # Assuming class_name is in index 2
-    class_name_counts = Counter(class_names_list)
-    most_frequent_classes = class_name_counts.most_common(5)  # Get class names with counts
-
-    # Calculate detection counts by time of day
-    time_based_counts = {
-        '6 AM - 12 PM': 0,
-        '12 PM - 6 PM': 0,
-        '6 PM - 12 AM': 0,
-        '12 AM - 6 AM': 0
-    }
-
-    # Iterate through the detections to calculate time-based counts
-    for detection in detections:
-        timestamp = datetime.strptime(detection[6], "%Y-%m-%d %H:%M:%S")  # Assuming timestamp is in index 6
-        hour = timestamp.hour
-        
-        if 6 <= hour < 12:
-            time_based_counts['6 AM - 12 PM'] += 1
-        elif 12 <= hour < 18:
-            time_based_counts['12 PM - 6 PM'] += 1
-        elif 18 <= hour < 24:
-            time_based_counts['6 PM - 12 AM'] += 1
-        else:
-            time_based_counts['12 AM - 6 AM'] += 1
-
-    # Close the database connection
-    conn.close()
-
-    # Pass the detections and totals to the template
-    return render(request, 'detection_logs.html', {
-        'detections': detections,
-        'total_detections': total_detections,
-        'total_class_ids': total_class_ids,
-        'total_class_names': total_class_names,
-        'most_frequent_classes': most_frequent_classes,
-        'time_based_counts': time_based_counts  # Pass the time-based counts to the template
-    })
+    detections = load_detections()
+    context = {"detections": detections, **summarise(detections)}
+    return render(request, "detection_logs.html", context)
 
 
 def fetch_detections(request):
-    # Connect to the SQLite database
-    conn = sqlite3.connect('detections.db')
-    cursor = conn.cursor()
-
-    # Retrieve the latest detection data from the database
-    cursor.execute("SELECT * FROM detections ORDER BY timestamp DESC")
-    detections = cursor.fetchall()
-
-    # Close the database connection
-    conn.close()
-
-    # Convert detections into a JSON-friendly format
-    detections_data = []
-    for detection in detections:
-        detections_data.append({
-            'id': detection[0],
-            'class_id': detection[1],
-            'class_name': detection[2],
-            'confidence': detection[3],
-            'track_id': detection[4],
-            'bbox': detection[5],
-            'timestamp': detection[6]
-        })
-
-    # Calculate total number of detections, total class IDs, and total class names
-    total_detections = len(detections)
-    class_ids = set([detection[1] for detection in detections])
-    class_names = set([detection[2] for detection in detections])
-
-    total_class_ids = len(class_ids)
-    total_class_names = len(class_names)
-
-    # Calculate most frequent class names (with counts)
-    class_names_list = [detection[2] for detection in detections]
-    class_name_counts = Counter(class_names_list)
-    most_frequent_classes = class_name_counts.most_common(5)  # Get class names with counts
-
-    # Calculate detection counts by time of day
-    time_based_counts = {
-        '6 AM - 12 PM': 0,
-        '12 PM - 6 PM': 0,
-        '6 PM - 12 AM': 0,
-        '12 AM - 6 AM': 0
-    }
-
-    # Iterate through the detections to calculate time-based counts
-    for detection in detections:
-        timestamp = datetime.strptime(detection[6], "%Y-%m-%d %H:%M:%S")  # Assuming timestamp is in index 6
-        hour = timestamp.hour
-        
-        if 6 <= hour < 12:
-            time_based_counts['6 AM - 12 PM'] += 1
-        elif 12 <= hour < 18:
-            time_based_counts['12 PM - 6 PM'] += 1
-        elif 18 <= hour < 24:
-            time_based_counts['6 PM - 12 AM'] += 1
-        else:
-            time_based_counts['12 AM - 6 AM'] += 1
-
-    # Return a JSON response with the detections, totals, most frequent class names, and time-based counts
-    return JsonResponse({
-        'detections': detections_data,
-        'total_detections': total_detections,
-        'total_class_ids': total_class_ids,
-        'total_class_names': total_class_names,
-        'most_frequent_classes': most_frequent_classes,  # Include only class names with counts
-        'time_based_counts': time_based_counts  # Include the time-based counts
-    })
+    detections = load_detections()
+    detections_data = [
+        {
+            "id": detection[0],
+            "class_id": detection[1],
+            "class_name": detection[2],
+            "confidence": detection[3],
+            "track_id": detection[4],
+            "bbox": detection[5],
+            "timestamp": detection[6],
+        }
+        for detection in detections
+    ]
+    return JsonResponse(
+        {"detections": detections_data, **summarise(detections)}
+    )
