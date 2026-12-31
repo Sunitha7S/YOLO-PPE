@@ -11,7 +11,7 @@
         const websocketUrl = 'ws://localhost:8000/ws/video_stream/';
         let socket = null;
         let currentClassIds = [];
-        let confidenceThreshold = 0.1; // Default confidence threshold
+        let confidenceThreshold = 0.3; // Default, matching the server and the slider
 
         // Update confidence value display
         confidenceSlider.addEventListener('input', () => {
@@ -54,7 +54,8 @@
                 if (data) {
                     requestAnimationFrame(() => {
                         videoFrame.src = 'data:image/jpeg;base64,' + data.frame;
-                        detectedClassesDiv.textContent = 'Detected Classes: ' + data.detected_classes.join(', ');
+                        const detected = (data.detected_objects || []).map(d => d.class_name);
+                        detectedClassesDiv.textContent = 'Detected Classes: ' + detected.join(', ');
                     });
                 }
             };
