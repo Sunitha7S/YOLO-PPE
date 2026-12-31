@@ -11,12 +11,15 @@ from collections import deque
 from channels.generic.websocket import AsyncWebsocketConsumer
 from ultralytics import YOLO
 from datetime import datetime
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 CONFIDENCE_THRESHOLD = 0.3  # Minimum confidence to consider a detection
 
 # Initialize the model
-model = YOLO('app1/best.pt')
+model = YOLO(str(BASE_DIR / 'app1' / 'best.pt'))
 
 # Set up video capture (webcam)
 video_capture = cv2.VideoCapture(0)
@@ -26,11 +29,11 @@ video_capture.set(cv2.CAP_PROP_FPS, 30)
 
 # Pygame setup for sound alert
 pygame.mixer.init()
-alert_sound = pygame.mixer.Sound("app1/alert.mp3")
+alert_sound = pygame.mixer.Sound(str(BASE_DIR / "app1" / "alert.mp3"))
 
 # Database setup
 def setup_database():
-    conn = sqlite3.connect('detections.db')  # Connect to SQLite database
+    conn = sqlite3.connect(BASE_DIR / 'detections.db')  # Connect to SQLite database
     cursor = conn.cursor()
 
     # Create table to store detection data
@@ -161,8 +164,8 @@ class VideoStreamConsumer(AsyncWebsocketConsumer):
         bbox = str(detection["bbox"])  # Convert tuple to string for storage
 
         # Get current time in Asia/Riyadh time zone
-        riyadh_tz = pytz.timezone("Asia/Riyadh") #For india Timezone Replace Riyadh To Kolkata
-        timestamp = datetime.now(riyadh_tz).strftime("%Y-%m-%d %H:%M:%S")  # Convert to formatted string
+        local_tz = pytz.timezone("Asia/Kolkata")
+        timestamp = datetime.now(local_tz).strftime("%Y-%m-%d %H:%M:%S")  # Convert to formatted string
 
     # Insert the detection into the database with the converted timestamp
         cursor.execute('''INSERT INTO detections (class_id, class_name, confidence, track_id, bbox, timestamp)
