@@ -77,9 +77,11 @@ Honest notes, because this matters:
   recorded in this repository, so I cannot quote an accuracy or mAP
   number for it. The confidence values in the dashboard screenshot are
   just examples from one run, not a measure of quality.
-- Retraining the model myself on a documented dataset, with a proper
-  train/validation split and reported metrics, is the main thing I want
-  to do next.
+- I am retraining the model myself on a documented dataset. The
+  pipeline for that (dataset checks and splitting, training, and
+  per-class evaluation) is in `training/`, and `docs/TRAINING.md`
+  describes the dataset and the steps. Scores get added there after a
+  real run, not before.
 - The alert sound (`app1/alert.mp3`) also came with the original
   project.
 
@@ -103,7 +105,12 @@ python manage.py test
 ```
 
 The tests cover the dashboard pages and the detection-log summaries,
-including the case where no detections have been recorded yet.
+including the case where no detections have been recorded yet. The
+training helpers have their own tests, run from the repository root:
+
+```bash
+python -m unittest discover -s tests
+```
 
 ## License
 
